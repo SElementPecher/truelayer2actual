@@ -27,12 +27,21 @@ export type TrueLayerSource = (typeof NOTES_SOURCES)[number];
 export const FieldMappingSchema = z.object({
   payee: z.enum(PAYEE_SOURCES).default('merchant_name'),
   notes: z.enum(NOTES_SOURCES).default('description'),
+  /** Turn SHOUTY payee names into normal capitalisation. */
+  tidyPayee: z.boolean().default(false),
+  /** Same for the notes. */
+  tidyNotes: z.boolean().default(false),
 });
 
 export type FieldMapping = z.infer<typeof FieldMappingSchema>;
 
 /** Matches the app's behaviour before mapping existed. */
-export const DEFAULT_MAPPING: FieldMapping = { payee: 'merchant_name', notes: 'description' };
+export const DEFAULT_MAPPING: FieldMapping = {
+  payee: 'merchant_name',
+  notes: 'description',
+  tidyPayee: false,
+  tidyNotes: false,
+};
 
 /** Names shown in the dashboard; `meta.*` mirrors TrueLayer's response shape. */
 export const SOURCE_LABELS: Record<TrueLayerSource, string> = {
@@ -85,6 +94,27 @@ export function sourceValue(t: MappableTransaction, source: TrueLayerSource): st
   return value && value.trim() ? value : undefined;
 }
 
+/** Words of this many letters or fewer are left alone: GB, KFC, B&M, PLC. */
+const SHORT_WORD = 3;
+
+/**
+ * Give words written entirely in capitals normal capitalisation
+ * (`ACME FOODS GB` becomes `Acme Foods GB`). Anything with a
+ * lowercase letter is left as the bank wrote it, and so are codes containing
+ * digits (`7ABCDEF`) and short words, which are usually acronyms.
+ */
+export function tidyCase(text: string): string {
+  return text
+    .split(/(\s+)/)
+    .map((token) => {
+      if (/[a-z]/.test(token) || /\d/.test(token)) return token;
+      return token.replace(/[A-Z]+/g, (run) =>
+        run.length <= SHORT_WORD ? run : run[0] + run.slice(1).toLowerCase()
+      );
+    })
+    .join('');
+}
+
 export interface MappedText {
   payee_name?: string;
   notes?: string;
@@ -95,9 +125,11 @@ export interface MappedText {
  * payee is never lost; notes simply stay empty.
  */
 export function applyMapping(t: MappableTransaction, mapping: FieldMapping): MappedText {
+  const payee = sourceValue(t, mapping.payee) ?? sourceValue(t, 'description') ?? t.description;
+  const notes = sourceValue(t, mapping.notes);
   return {
-    payee_name: sourceValue(t, mapping.payee) ?? sourceValue(t, 'description') ?? t.description,
-    notes: sourceValue(t, mapping.notes),
+    payee_name: mapping.tidyPayee ? tidyCase(payee) : payee,
+    notes: notes !== undefined && mapping.tidyNotes ? tidyCase(notes) : notes,
   };
 }
 

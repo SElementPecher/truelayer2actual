@@ -497,6 +497,10 @@ export function mappingPage(options: MappingPageOptions): string {
            </tr>
          </tbody>
        </table>
+       <p>Tidy capitalisation:
+         <label><input type="checkbox" name="tidyPayee"${mapping.tidyPayee ? ' checked' : ''}> Payee</label>
+         <label><input type="checkbox" name="tidyNotes"${mapping.tidyNotes ? ' checked' : ''}> Notes</label><br>
+         <span class="muted">ACME FOODS GB becomes Acme Foods GB. Words of three letters or fewer, anything with a lowercase letter, and codes with numbers are left alone.</span></p>
        <p class="muted">If the chosen payee field is empty, description is used. Applies to transactions imported from the next sync onwards; ones already in Actual are not changed.</p>
        <div class="row">
          <button class="primary" type="submit">Save mapping</button>

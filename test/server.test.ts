@@ -975,7 +975,7 @@ describe('field mapping routes', () => {
     });
     assert.equal(res.status, 302);
     assert.deepEqual(readMappings(), {
-      conn_map: { payee: 'counter_party_preferred_name', notes: 'provider_reference' },
+      conn_map: { payee: 'counter_party_preferred_name', notes: 'provider_reference', tidyPayee: false, tidyNotes: false },
     });
     const page = await request(app, '/connections/conn_map/mapping');
     assert.ok(page.body.includes('value="counter_party_preferred_name" selected'));
@@ -987,7 +987,44 @@ describe('field mapping routes', () => {
       headers: sameOrigin(),
       body: form({ payee: 'amount', notes: '<script>' }),
     });
-    assert.deepEqual(readMappings(), { conn_map: { payee: 'merchant_name', notes: 'description' } });
+    assert.deepEqual(readMappings(), {
+      conn_map: { payee: 'merchant_name', notes: 'description', tidyPayee: false, tidyNotes: false },
+    });
+  });
+
+  it('saves the tidy capitalisation checkboxes, and an unticked box turns one off', async () => {
+    const save = (fields: Record<string, string>) =>
+      request(app, '/connections/conn_map/mapping', {
+        method: 'POST',
+        headers: sameOrigin(),
+        body: form(fields),
+      });
+    await save({ payee: 'merchant_name', notes: 'description', tidyPayee: 'on', tidyNotes: 'on' });
+    assert.deepEqual(readMappings(), {
+      conn_map: { payee: 'merchant_name', notes: 'description', tidyPayee: true, tidyNotes: true },
+    });
+    const page = await request(app, '/connections/conn_map/mapping');
+    assert.ok(page.body.includes('name="tidyPayee" checked'));
+    assert.ok(page.body.includes('name="tidyNotes" checked'));
+
+    await save({ payee: 'merchant_name', notes: 'description', tidyNotes: 'on' });
+    assert.deepEqual(readMappings(), {
+      conn_map: { payee: 'merchant_name', notes: 'description', tidyPayee: false, tidyNotes: true },
+    });
+    const after = await request(app, '/connections/conn_map/mapping');
+    assert.equal(after.body.includes('name="tidyPayee" checked'), false);
+    assert.ok(after.body.includes('name="tidyNotes" checked'));
+  });
+
+  it('previews the checkbox without saving, and keeps the saved value when opened plain', async () => {
+    const preview = await request(
+      app,
+      '/connections/conn_map/mapping?payee=description&notes=description&tidyPayee=on'
+    );
+    assert.ok(preview.body.includes('name="tidyPayee" checked'));
+    assert.equal(readMappings(), undefined);
+    const plain = await request(app, '/connections/conn_map/mapping');
+    assert.equal(plain.body.includes('name="tidyPayee" checked'), false);
   });
 
   it('rejects a cross-origin save and unknown connections', async () => {

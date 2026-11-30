@@ -76,9 +76,14 @@ function asyncHandler(
 /** Read payee/notes from a query or form body, ignoring anything not on the allow-list. */
 function parseMapping(source: unknown, fallback: FieldMapping): FieldMapping {
   const body = (source ?? {}) as Record<string, unknown>;
+  // An unticked checkbox is simply absent, so only trust its absence when the
+  // form (or a preview of it) was actually submitted.
+  const submitted = 'payee' in body || 'notes' in body;
   const parsed = FieldMappingSchema.safeParse({
     payee: asString(body.payee) ?? fallback.payee,
     notes: asString(body.notes) ?? fallback.notes,
+    tidyPayee: submitted ? asString(body.tidyPayee) === 'on' : fallback.tidyPayee,
+    tidyNotes: submitted ? asString(body.tidyNotes) === 'on' : fallback.tidyNotes,
   });
   return parsed.success ? parsed.data : fallback;
 }

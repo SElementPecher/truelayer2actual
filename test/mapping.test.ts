@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import {
   applyMapping,
+  tidyCase,
   mappingFor,
   sourceValue,
   DEFAULT_MAPPING,
@@ -73,7 +74,12 @@ describe('applyMapping', () => {
   });
 
   it('uses the chosen counterparty name and falls back to description when it is empty', () => {
-    const mapping = { payee: 'counter_party_preferred_name', notes: 'description' } as const;
+    const mapping = {
+      payee: 'counter_party_preferred_name',
+      notes: 'description',
+      tidyPayee: false,
+      tidyNotes: false,
+    } as const;
     const withName = txn({ meta: { counter_party_preferred_name: 'Acme Energy' } });
     assert.equal(applyMapping(withName, mapping).payee_name, 'Acme Energy');
     assert.equal(applyMapping(txn(), mapping).payee_name, 'ACME REF');
@@ -84,13 +90,71 @@ describe('applyMapping', () => {
       description: '000111222',
       meta: { provider_merchant_name: 'Acme Council' },
     });
-    const mapped = applyMapping(t, { payee: 'provider_merchant_name', notes: 'description' });
+    const mapped = applyMapping(t, {
+      payee: 'provider_merchant_name',
+      notes: 'description',
+      tidyPayee: false,
+      tidyNotes: false,
+    });
     assert.equal(mapped.payee_name, 'Acme Council');
     assert.equal(mapped.notes, '000111222');
   });
 
+  it('tidies the payee and the notes independently, and only when asked', () => {
+    const t = txn({ merchant_name: 'ACME FOODS GB', description: 'DINNER MONEY' });
+    const off = applyMapping(t, DEFAULT_MAPPING);
+    const payeeOnly = applyMapping(t, { ...DEFAULT_MAPPING, tidyPayee: true });
+    const notesOnly = applyMapping(t, { ...DEFAULT_MAPPING, tidyNotes: true });
+    assert.deepEqual(off, { payee_name: 'ACME FOODS GB', notes: 'DINNER MONEY' });
+    assert.deepEqual(payeeOnly, { payee_name: 'Acme Foods GB', notes: 'DINNER MONEY' });
+    assert.deepEqual(notesOnly, { payee_name: 'ACME FOODS GB', notes: 'Dinner Money' });
+  });
+
+  it('leaves notes that are already mixed case, or blank, alone when tidying', () => {
+    const mapping = { ...DEFAULT_MAPPING, tidyNotes: true };
+    assert.equal(applyMapping(txn({ description: 'Dinner money' }), mapping).notes, 'Dinner money');
+    assert.equal(
+      applyMapping(txn({ description: 'x' }), { ...mapping, notes: 'provider_reference' }).notes,
+      undefined
+    );
+  });
+
+  it('tidies the description fallback too', () => {
+    const on = applyMapping(txn({ description: 'COUNCIL ACCOUNT' }), { ...DEFAULT_MAPPING, tidyPayee: true });
+    assert.equal(on.payee_name, 'Council Account');
+  });
+
   it('can blank the notes', () => {
-    assert.equal(applyMapping(txn(), { payee: 'description', notes: 'none' }).notes, undefined);
+    assert.equal(
+      applyMapping(txn(), { payee: 'description', notes: 'none', tidyPayee: false, tidyNotes: false }).notes,
+      undefined
+    );
+  });
+});
+
+describe('tidyCase', () => {
+  it('gives all-capitals words normal capitalisation', () => {
+    assert.equal(tidyCase('ACME FOODS GB'), 'Acme Foods GB');
+    assert.equal(tidyCase('PIZZA HOUSE EXAMPLE'), 'Pizza House Example');
+  });
+
+  it('handles hyphens and apostrophes', () => {
+    assert.equal(tidyCase('ALEX EXAMPLE-SMITH'), 'Alex Example-Smith');
+    assert.equal(tidyCase("O'BRIENS SHOP"), "O'Briens Shop");
+  });
+
+  it('leaves short acronyms, mixed case and codes with digits alone', () => {
+    assert.equal(tidyCase('KFC'), 'KFC');
+    assert.equal(tidyCase('B&M - 10191'), 'B&M - 10191');
+    assert.equal(tidyCase('Amazon Prime'), 'Amazon Prime');
+    assert.equal(tidyCase("McDonald's"), "McDonald's");
+    assert.equal(tidyCase('REF12345'), 'REF12345');
+    assert.equal(tidyCase('7ABCDEF'), '7ABCDEF');
+  });
+
+  it('keeps spacing and empty input', () => {
+    assert.equal(tidyCase('A  LONGWORD'), 'A  Longword');
+    assert.equal(tidyCase(''), '');
   });
 });
 
@@ -102,7 +166,7 @@ describe('FieldMappingSchema and mappingFor', () => {
   });
 
   it('returns the saved mapping for a connection, else the defaults', () => {
-    const saved = { c1: { payee: 'provider_reference', notes: 'none' } } as const;
+    const saved = { c1: { payee: 'provider_reference', notes: 'none', tidyPayee: true, tidyNotes: true } } as const;
     assert.deepEqual(mappingFor(saved, 'c1'), saved.c1);
     assert.deepEqual(mappingFor(saved, 'other'), DEFAULT_MAPPING);
     assert.deepEqual(mappingFor(undefined, 'c1'), DEFAULT_MAPPING);

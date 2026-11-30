@@ -381,7 +381,7 @@ describe('mappingPage raw fields', () => {
   const base = {
     connectionId: 'c1',
     provider: 'Bank',
-    mapping: { payee: 'merchant_name', notes: 'description' } as const,
+    mapping: { payee: 'merchant_name', notes: 'description', tidyPayee: false, tidyNotes: false } as const,
     sampleIndex: 0,
   };
   const sample = { timestamp: '2026-11-09T00:00:00Z', amount: -5, description: 'REF' };
@@ -393,6 +393,15 @@ describe('mappingPage raw fields', () => {
     });
     assert.ok(html.includes('2026-11-09 | -£5.00 | DIRECT_DEBIT'));
     assert.ok(html.includes('2026-11-09 | +£20.00<'));
+  });
+
+  it('ticks the tidy capitalisation box only when it is on', () => {
+    assert.equal(mappingPage({ ...base, samples: [] }).includes('name="tidyPayee" checked'), false);
+    const on = mappingPage({ ...base, mapping: { ...base.mapping, tidyPayee: true }, samples: [] });
+    assert.ok(on.includes('name="tidyPayee" checked'));
+    assert.equal(on.includes('name="tidyNotes" checked'), false);
+    const notes = mappingPage({ ...base, mapping: { ...base.mapping, tidyNotes: true }, samples: [] });
+    assert.ok(notes.includes('name="tidyNotes" checked'));
   });
 
   it('asks for a new sync when the example has no raw fields yet', () => {

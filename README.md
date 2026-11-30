@@ -232,8 +232,11 @@ them without saving. Under the table, **Raw fields from the bank** lists
 everything the bank returned for the selected example (IDs, balances and
 account numbers are left out), so you can see which field holds the name you
 want. A saved mapping applies to transactions imported from the
-next sync onwards; ones already in Actual are not changed. The date, amount,
-cleared flag and imported ID are fixed.
+next sync onwards; ones already in Actual are not changed. **Tidy capitalisation** checkboxes (one for Payee, one for Notes) give text
+written entirely in capitals normal capitalisation (`ACME FOODS GB` becomes `Acme Foods GB`).
+Words of three letters or fewer, anything with a lowercase letter, and codes
+containing digits are left as they are. The date,
+amount, cleared flag and imported ID are fixed.
 
 ### 5. Sync
 

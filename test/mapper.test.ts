@@ -124,6 +124,8 @@ describe('mapTransaction', () => {
     const result = mapTransaction(t, false, {
       payee: 'counter_party_preferred_name',
       notes: 'provider_reference',
+      tidyPayee: false,
+      tidyNotes: false,
     });
 
     assert.equal(result.payee_name, 'Alex Example');
@@ -134,6 +136,8 @@ describe('mapTransaction', () => {
     const result = mapTransaction(makeTransaction({}), false, {
       payee: 'merchant_name',
       notes: 'none',
+      tidyPayee: false,
+      tidyNotes: false,
     });
     assert.equal(result.notes, undefined);
   });
