@@ -10,6 +10,7 @@ import { createRequire } from 'module';
 import type { Express } from 'express';
 import { setTokensPathForTests, saveConnection } from '../src/auth/tokens.js';
 import { setConfigPathForTests } from '../src/config.js';
+import { setSamplesPathForTests, recordSamples } from '../src/samples.js';
 
 // Point tokens.json at a temp dir before importing the server (paths are
 // resolved lazily on first use, same pattern as test/state.test.ts).
@@ -17,6 +18,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 't2a-server-test-'));
 setTokensPathForTests(path.join(tmpDir, 'tokens.json'));
 const configFile = path.join(tmpDir, 'config.json');
 setConfigPathForTests(configFile);
+setSamplesPathForTests(path.join(tmpDir, 'samples.json'));
 
 // Stub @actual-app/api via the require cache (same approach as test/actual.test.ts)
 // so the pairing page can list Actual accounts without a real server.
@@ -885,5 +887,101 @@ describe('edit pairings routes', () => {
     const accounts = readAccounts();
     assert.equal(accounts.find((a) => a.connectionId === 'conn_edit')!.actualAccountId, 'a2');
     assert.equal(accounts.find((a) => a.connectionId === 'conn_other')!.actualAccountId, 'a1');
+  });
+});
+
+describe('field mapping routes', () => {
+  const sameOrigin = () => ({ Origin: `http://127.0.0.1:${serverAddress.port}` });
+  const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
+  const readMappings = (): Record<string, unknown> | undefined =>
+    JSON.parse(fs.readFileSync(configFile, 'utf-8')).fieldMappings;
+
+  before(async () => {
+    saveConnection('conn_map', {
+      accessToken: 'tok',
+      refreshToken: 'ref',
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      providerDisplayName: 'Map <Bank>',
+    });
+    await recordSamples(
+      'conn_map',
+      [
+        {
+          transaction_id: 't1',
+          timestamp: '2026-11-09T07:45:00Z',
+          amount: -100.00,
+          currency: 'GBP',
+          transaction_type: 'DEBIT',
+          transaction_classification: [],
+          description: 'REF12345',
+          meta: { counter_party_preferred_name: 'Acme Energy', provider_reference: 'REF12345' },
+        },
+      ],
+      false
+    );
+  });
+
+  beforeEach(() => {
+    fs.writeFileSync(
+      configFile,
+      JSON.stringify({ budgets: [], accounts: [], createdAt: '2026-01-01T00:00:00Z' })
+    );
+  });
+
+  after(() => {
+    fs.rmSync(configFile, { force: true });
+  });
+
+  it('shows the defaults, an example and escapes the provider name', async () => {
+    const res = await request(app, '/connections/conn_map/mapping');
+    assert.equal(res.status, 200);
+    assert.ok(res.body.includes('merchant_name (default)'));
+    assert.ok(res.body.includes('description (default)'));
+    assert.ok(res.body.includes('2026-11-09 | -£100.00 | REF12345'));
+    assert.ok(res.body.includes('Map &lt;Bank&gt;'));
+    assert.equal(res.body.includes('<Bank>'), false);
+  });
+
+  it('previews an unsaved choice without writing config', async () => {
+    const res = await request(
+      app,
+      '/connections/conn_map/mapping?payee=counter_party_preferred_name&notes=none'
+    );
+    assert.ok(res.body.includes('Acme Energy'));
+    assert.equal(readMappings(), undefined);
+  });
+
+  it('saves a mapping and shows it afterwards', async () => {
+    const res = await request(app, '/connections/conn_map/mapping', {
+      method: 'POST',
+      headers: sameOrigin(),
+      body: form({ payee: 'counter_party_preferred_name', notes: 'provider_reference' }),
+    });
+    assert.equal(res.status, 302);
+    assert.deepEqual(readMappings(), {
+      conn_map: { payee: 'counter_party_preferred_name', notes: 'provider_reference' },
+    });
+    const page = await request(app, '/connections/conn_map/mapping');
+    assert.ok(page.body.includes('value="counter_party_preferred_name" selected'));
+  });
+
+  it('ignores values that are not on the allow-list', async () => {
+    await request(app, '/connections/conn_map/mapping', {
+      method: 'POST',
+      headers: sameOrigin(),
+      body: form({ payee: 'amount', notes: '<script>' }),
+    });
+    assert.deepEqual(readMappings(), { conn_map: { payee: 'merchant_name', notes: 'description' } });
+  });
+
+  it('rejects a cross-origin save and unknown connections', async () => {
+    const cross = await request(app, '/connections/conn_map/mapping', {
+      method: 'POST',
+      headers: { Origin: 'http://evil.example' },
+      body: form({ payee: 'description' }),
+    });
+    assert.equal(cross.status, 403);
+    const missing = await request(app, '/connections/nope/mapping');
+    assert.equal(missing.status, 404);
   });
 });

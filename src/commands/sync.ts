@@ -30,6 +30,9 @@ import {
   setActualImportedId,
 } from '../clients/actual.js';
 import { mapTransaction, planImportedIdMigrations } from '../mapper.js';
+import { mappingFor } from '../mapping.js';
+import type { FieldMapping } from '../mapping.js';
+import { recordSamples } from '../samples.js';
 import { notifyConnection } from '../notify.js';
 import { createMutex } from '../util/lock.js';
 import { describeError } from '../util/errors.js';
@@ -416,7 +419,8 @@ async function syncAccount(
   label: string,
   fetched: FetchResult | undefined,
   lastSyncedAt: Map<string, string>,
-  summary: SyncSummary
+  summary: SyncSummary,
+  mapping: FieldMapping
 ): Promise<void> {
   try {
     if (!fetched) throw new Error('No TrueLayer data was fetched for this account');
@@ -430,7 +434,8 @@ async function syncAccount(
     await migrateImportedIds(account, label, txns, from, to);
 
     const isCard = account.accountKind === 'card';
-    const mapped = txns.map((t) => mapTransaction(t, isCard));
+    await recordSamples(account.connectionId, txns, isCard);
+    const mapped = txns.map((t) => mapTransaction(t, isCard, mapping));
     const result = await importToActual(account.actualAccountId, mapped);
 
     logger.info(`[${label}] +${result.added.length} added, ${result.updated.length} updated`);
@@ -554,7 +559,8 @@ async function runSyncInternal(): Promise<SyncSummary> {
             `${account.name} → ${budget.name}`,
             fetched.get(fetchKey(account)),
             lastSyncedAt,
-            summary
+            summary,
+            mappingFor(config.fieldMappings, account.connectionId)
           );
         }
       });

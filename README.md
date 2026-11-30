@@ -209,6 +209,25 @@ from TrueLayer once per run per bank account and imported into every budget it i
 Each target keeps its own last-sync time, and the dashboard flags any that have fallen behind.
 In the CLI, you are asked after each pairing whether to also sync it into another budget.
 
+### Field mapping (payee and notes)
+
+By default the payee comes from TrueLayer's `merchant_name` (falling back to
+`description`) and the notes from `description`. Some banks, Starling for
+example, send no `merchant_name` on transfers and put the payment reference in
+`description`, so the reference ends up as the payee.
+
+Each connection has a **Field mapping** page (button on its dashboard card)
+where you choose which TrueLayer field feeds Actual's **Payee** and **Notes**:
+`merchant_name`, `meta.counter_party_preferred_name`, `meta.provider_reference`,
+`description`, and for notes also `transaction_classification` or blank. If the
+chosen payee field is empty, `description` is used so a payee is never lost.
+
+The page shows the latest five transactions from the last sync as examples
+(kept in `data/samples.json`, mode 0600) and **Preview** applies your choice to
+them without saving. A saved mapping applies to transactions imported from the
+next sync onwards; ones already in Actual are not changed. The date, amount,
+cleared flag and imported ID are fixed.
+
 ### 5. Sync
 
 The built-in scheduler syncs every `SYNC_INTERVAL_HOURS` (default 6). To sync manually,

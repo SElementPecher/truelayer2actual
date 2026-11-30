@@ -423,6 +423,7 @@ async function main(): Promise<void> {
     const config: Config = {
       budgets: mergedBudgets,
       accounts: mergedAccounts,
+      fieldMappings: existingConfig?.fieldMappings,
       createdAt: existingConfig?.createdAt ?? new Date().toISOString(),
     };
     await saveConfig(config);

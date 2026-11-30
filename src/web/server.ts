@@ -21,6 +21,8 @@ import {
   syncIntervalHours,
   mappingKey,
   removeAccountsForConnection,
+  saveFieldMapping,
+  removeFieldMapping,
   listBudgets,
   addBudget,
   generateBudgetId,
@@ -32,6 +34,9 @@ import {
   DuplicateSyncIdError,
 } from '../config.js';
 import { fetchTrueLayerAccounts } from '../auth/oauth.js';
+import { DEFAULT_MAPPING, FieldMappingSchema, mappingFor } from '../mapping.js';
+import type { FieldMapping } from '../mapping.js';
+import { loadSamples, removeSamples } from '../samples.js';
 import { withBudget, getActualAccounts, getActualError } from '../clients/actual.js';
 import { runSync, withSyncLock } from '../commands/sync.js';
 import {
@@ -48,6 +53,7 @@ import {
   dashboardPage,
   pairingPage,
   editPairingsPage,
+  mappingPage,
   messagePage,
   confirmDeletePage,
   formatDate,
@@ -66,6 +72,17 @@ function asyncHandler(
     Promise.resolve(fn(req, res, next)).catch(next);
   };
 }
+
+/** Read payee/notes from a query or form body, ignoring anything not on the allow-list. */
+function parseMapping(source: unknown, fallback: FieldMapping): FieldMapping {
+  const body = (source ?? {}) as Record<string, unknown>;
+  const parsed = FieldMappingSchema.safeParse({
+    payee: asString(body.payee) ?? fallback.payee,
+    notes: asString(body.notes) ?? fallback.notes,
+  });
+  return parsed.success ? parsed.data : fallback;
+}
+
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
@@ -521,6 +538,8 @@ export function createApp(): Express {
       }
       await deleteConnection(connectionId);
       await removeAccountsForConnection(connectionId);
+      await removeFieldMapping(connectionId);
+      await removeSamples(connectionId);
       res.redirect('/?msg=' + encodeURIComponent('Connection deleted.'));
     })
   );
@@ -633,6 +652,53 @@ export function createApp(): Express {
               .filter((w): w is string => Boolean(w))
               .join(' ') || undefined,
         })
+      );
+    })
+  );
+
+  app.get(
+    '/connections/:id/mapping',
+    asyncHandler(async (req, res) => {
+      const connectionId = req.params.id;
+      const connection = getConnection(connectionId);
+      if (!connection) {
+        res.status(404).send(messagePage('Unknown connection', connectionId, { error: true }));
+        return;
+      }
+
+      let saved: FieldMapping | undefined;
+      try {
+        saved = mappingFor((await loadConfigIfExists())?.fieldMappings, connectionId);
+      } catch (err) {
+        logger.warn('Could not read config.json for field mapping:', err instanceof Error ? err.message : String(err));
+      }
+
+      res.send(
+        mappingPage({
+          connectionId,
+          provider: connection.providerDisplayName ?? connection.providerId ?? connectionId,
+          mapping: parseMapping(req.query, saved ?? DEFAULT_MAPPING),
+          samples: loadSamples(connectionId),
+          sampleIndex: Number(asString(req.query.sample) ?? 0) || 0,
+          message: asString(req.query.msg),
+        })
+      );
+    })
+  );
+
+  app.post(
+    '/connections/:id/mapping',
+    asyncHandler(async (req, res) => {
+      const connectionId = req.params.id;
+      if (!getConnection(connectionId)) {
+        res.status(404).send(messagePage('Unknown connection', connectionId, { error: true }));
+        return;
+      }
+      const mapping = parseMapping(req.body, DEFAULT_MAPPING);
+      await saveFieldMapping(connectionId, mapping);
+      res.redirect(
+        `/connections/${encodeURIComponent(connectionId)}/mapping?msg=` +
+          encodeURIComponent('Mapping saved. It applies from the next sync.')
       );
     })
   );

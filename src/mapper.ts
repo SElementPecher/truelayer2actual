@@ -1,6 +1,8 @@
 import { utils } from '@actual-app/api';
 import type { TrueLayerTransaction } from './clients/truelayer.js';
 import type { ActualTransaction } from './clients/actual.js';
+import { applyMapping, DEFAULT_MAPPING } from './mapping.js';
+import type { FieldMapping } from './mapping.js';
 
 export type { ActualTransaction };
 
@@ -64,12 +66,11 @@ export function planImportedIdMigrations(
   return plan;
 }
 
-function nonEmpty(v: string | undefined): string | undefined {
-  const trimmed = v?.trim();
-  return trimmed ? trimmed : undefined;
-}
-
-export function mapTransaction(t: TrueLayerTransaction, isCard = false): ActualTransaction {
+export function mapTransaction(
+  t: TrueLayerTransaction,
+  isCard = false,
+  mapping: FieldMapping = DEFAULT_MAPPING
+): ActualTransaction {
   // Extract date portion from ISO 8601 timestamp
   const date = t.timestamp.split('T')[0];
 
@@ -78,11 +79,8 @@ export function mapTransaction(t: TrueLayerTransaction, isCard = false): ActualT
   const rawAmount = isCard ? -t.amount : t.amount;
   const amount = utils.amountToInteger(rawAmount);
 
-  // Prefer merchant_name, then the bank's counterparty name (Starling and
-  // others put the payee there and the payment reference in `description`),
-  // and only then fall back to description.
-  const payee_name =
-    nonEmpty(t.merchant_name) ?? nonEmpty(t.meta?.counter_party_preferred_name) ?? t.description;
+  // Payee and notes come from the TrueLayer fields chosen for this connection.
+  const { payee_name, notes } = applyMapping(t, mapping);
 
   // Status is 'booked' | 'pending' when present; anything else counts as cleared.
   const cleared = t.status === undefined ? true : t.status === 'booked';
@@ -91,7 +89,7 @@ export function mapTransaction(t: TrueLayerTransaction, isCard = false): ActualT
     date,
     amount,
     payee_name,
-    notes: t.description,
+    notes,
     imported_id: importedIdFor(t),
     cleared,
   };

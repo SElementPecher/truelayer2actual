@@ -463,6 +463,7 @@ export async function savePairings(
     await saveConfig({
       budgets,
       accounts: merged,
+      fieldMappings: existingConfig?.fieldMappings,
       createdAt: existingConfig?.createdAt ?? new Date().toISOString(),
     });
 

@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { logger } from './logger.js';
 import { atomicWriteFile } from './util/fs.js';
 import { withStateLock } from './util/lock.js';
+import { FieldMappingSchema } from './mapping.js';
+import type { FieldMapping } from './mapping.js';
 
 /** Identifier used for the single legacy budget defined by env vars. */
 export const DEFAULT_BUDGET_ID = 'default';
@@ -30,6 +32,8 @@ const AccountSchema = z.object({
 const ConfigSchema = z.object({
   budgets: z.array(BudgetSchema).default([]),
   accounts: z.array(AccountSchema),
+  /** Per-connection choices for which TrueLayer field feeds payee and notes. */
+  fieldMappings: z.record(z.string(), FieldMappingSchema).optional(),
   createdAt: z.string(),
 });
 
@@ -472,4 +476,23 @@ export function reconcileConfigAccounts(
   });
 
   return { accounts: next, changed, missing };
+}
+
+/** Save the payee/notes mapping for a connection (creates config.json if needed). */
+export function saveFieldMapping(connectionId: string, mapping: FieldMapping): Promise<void> {
+  return withStateLock(async () => {
+    const config = (await loadConfigIfExists()) ?? emptyConfig();
+    config.fieldMappings = { ...(config.fieldMappings ?? {}), [connectionId]: mapping };
+    await saveConfig(config);
+  });
+}
+
+/** Forget a connection's mapping (used when the connection is deleted). */
+export function removeFieldMapping(connectionId: string): Promise<void> {
+  return withStateLock(async () => {
+    const config = await loadConfigIfExists();
+    if (!config?.fieldMappings || !(connectionId in config.fieldMappings)) return;
+    delete config.fieldMappings[connectionId];
+    await saveConfig(config);
+  });
 }

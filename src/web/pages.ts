@@ -1,6 +1,9 @@
 import type { ActualAccount } from '../clients/actual.js';
 import type { Budget } from '../config.js';
 import type { PairingItem } from './oauth.js';
+import { NOTES_SOURCES, PAYEE_SOURCES, SOURCE_LABELS, applyMapping } from '../mapping.js';
+import type { FieldMapping, TrueLayerSource } from '../mapping.js';
+import type { SampleTransaction } from '../samples.js';
 
 export function escapeHtml(value: string): string {
   return value
@@ -37,6 +40,9 @@ const STYLES = `
   .banner { padding: 10px 14px; border-radius: 8px; background: #2563eb22; margin-bottom: 16px; }
   .error { padding: 10px 14px; border-radius: 8px; background: #dc262622; margin-bottom: 16px; }
   code { background: #8882; padding: 2px 5px; border-radius: 4px; }
+  .mapping td { vertical-align: middle; }
+  .mapping select { width: 100%; }
+  .blank { opacity: 0.5; }
 `;
 
 function layout(title: string, body: string): string {
@@ -154,6 +160,9 @@ export function dashboardPage(data: DashboardData): string {
         <div class="row">
           <form method="get" action="/connections/${encodeURIComponent(c.id)}/pairings">
             <button type="submit">Edit pairings</button>
+          </form>
+          <form method="get" action="/connections/${encodeURIComponent(c.id)}/mapping">
+            <button type="submit">Field mapping</button>
           </form>
           <form method="post" action="/connections/${encodeURIComponent(c.id)}/reauth">
             <button class="primary" type="submit">Reconnect</button>
@@ -386,6 +395,94 @@ export function editPairingsPage(options: EditPairingsPageOptions): string {
             </form>`
          : ''
      }
+     <p><a href="/">Back to dashboard</a></p>`
+  );
+}
+
+export interface MappingPageOptions {
+  connectionId: string;
+  provider: string;
+  /** The mapping to show selected (saved, or previewed but not yet saved). */
+  mapping: FieldMapping;
+  samples: SampleTransaction[];
+  sampleIndex: number;
+  message?: string;
+  warning?: string;
+}
+
+const DEFAULT_SOURCE = { payee: 'merchant_name', notes: 'description' } as const;
+
+function sourceOptions(
+  sources: readonly TrueLayerSource[],
+  selected: TrueLayerSource,
+  defaultSource: TrueLayerSource
+): string {
+  return sources
+    .map((s) => {
+      const label = SOURCE_LABELS[s] + (s === defaultSource ? ' (default)' : '');
+      return `<option value="${escapeHtml(s)}"${s === selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+    })
+    .join('');
+}
+
+function sampleLabel(s: SampleTransaction): string {
+  const sign = s.amount < 0 ? '-' : '+';
+  const amount = `${sign}£${Math.abs(s.amount).toFixed(2)}`;
+  return `${s.timestamp.slice(0, 10)} | ${amount} | ${s.description}`;
+}
+
+function valueCell(value: string | undefined): string {
+  return value ? escapeHtml(value) : '<span class="blank">Blank</span>';
+}
+
+export function mappingPage(options: MappingPageOptions): string {
+  const { mapping, samples } = options;
+  const index = Math.min(Math.max(options.sampleIndex, 0), Math.max(samples.length - 1, 0));
+  const sample = samples[index];
+  const preview = sample ? applyMapping(sample, mapping) : undefined;
+  const action = `/connections/${encodeURIComponent(options.connectionId)}/mapping`;
+
+  const sampleSelect = samples.length
+    ? `<p class="muted">Example transaction (latest ${samples.length} from the last sync)</p>
+       <select name="sample" aria-label="Example transaction">
+         ${samples
+           .map(
+             (s, i) =>
+               `<option value="${i}"${i === index ? ' selected' : ''}>${escapeHtml(sampleLabel(s))}</option>`
+           )
+           .join('')}
+       </select>`
+    : '<p class="muted">No examples yet. Press Sync now on the dashboard and they will appear here.</p>';
+
+  return layout(
+    'Field mapping',
+    `<h1>${escapeHtml(options.provider)} field mapping</h1>
+     ${options.message ? `<div class="banner">${escapeHtml(options.message)}</div>` : ''}
+     ${options.warning ? `<div class="error">${escapeHtml(options.warning)}</div>` : ''}
+     <form method="post" action="${action}">
+       ${sampleSelect}
+       <table class="mapping">
+         <colgroup><col style="width:20%"><col style="width:45%"><col style="width:35%"></colgroup>
+         <thead><tr><th>Actual field</th><th>TrueLayer field</th><th>Value</th></tr></thead>
+         <tbody>
+           <tr>
+             <td><strong>Payee</strong></td>
+             <td><select name="payee">${sourceOptions(PAYEE_SOURCES, mapping.payee, DEFAULT_SOURCE.payee)}</select></td>
+             <td>${valueCell(preview?.payee_name)}</td>
+           </tr>
+           <tr>
+             <td><strong>Notes</strong></td>
+             <td><select name="notes">${sourceOptions(NOTES_SOURCES, mapping.notes, DEFAULT_SOURCE.notes)}</select></td>
+             <td>${valueCell(preview?.notes)}</td>
+           </tr>
+         </tbody>
+       </table>
+       <p class="muted">If the chosen payee field is empty, description is used. Applies to transactions imported from the next sync onwards; ones already in Actual are not changed.</p>
+       <div class="row">
+         <button class="primary" type="submit">Save mapping</button>
+         <button type="submit" formmethod="get" formaction="${action}">Preview</button>
+       </div>
+     </form>
      <p><a href="/">Back to dashboard</a></p>`
   );
 }

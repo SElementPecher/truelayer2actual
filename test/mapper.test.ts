@@ -103,7 +103,7 @@ describe('mapTransaction', () => {
     assert.equal(result.payee_name, 'TESCO SUPERSTORE REF 123');
   });
 
-  it('uses meta.counter_party_preferred_name when merchant_name is absent', () => {
+  it('keeps the original payee and notes with no mapping given', () => {
     const t = makeTransaction({
       merchant_name: undefined,
       description: 'Dinner money',
@@ -111,25 +111,31 @@ describe('mapTransaction', () => {
     });
     const result = mapTransaction(t);
 
-    assert.equal(result.payee_name, 'Alex Example');
-    assert.equal(result.notes, 'Dinner money', 'reference stays in notes');
+    assert.equal(result.payee_name, 'Dinner money');
+    assert.equal(result.notes, 'Dinner money');
   });
 
-  it('prefers merchant_name over counterparty name', () => {
-    const t = makeTransaction({
-      merchant_name: 'Tesco',
-      meta: { counter_party_preferred_name: 'TESCO STORES LTD' },
-    });
-    assert.equal(mapTransaction(t).payee_name, 'Tesco');
-  });
-
-  it('ignores a blank counterparty name', () => {
+  it('uses the mapped fields for payee and notes', () => {
     const t = makeTransaction({
       merchant_name: undefined,
-      description: 'REF 1',
-      meta: { counter_party_preferred_name: '  ' },
+      description: 'Dinner money',
+      meta: { counter_party_preferred_name: 'Alex Example', provider_reference: 'REF1' },
     });
-    assert.equal(mapTransaction(t).payee_name, 'REF 1');
+    const result = mapTransaction(t, false, {
+      payee: 'counter_party_preferred_name',
+      notes: 'provider_reference',
+    });
+
+    assert.equal(result.payee_name, 'Alex Example');
+    assert.equal(result.notes, 'REF1');
+  });
+
+  it('leaves notes empty when mapped to none', () => {
+    const result = mapTransaction(makeTransaction({}), false, {
+      payee: 'merchant_name',
+      notes: 'none',
+    });
+    assert.equal(result.notes, undefined);
   });
 
   it('sets cleared=true when status is "booked"', () => {
