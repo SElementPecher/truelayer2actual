@@ -386,6 +386,15 @@ describe('mappingPage raw fields', () => {
   };
   const sample = { timestamp: '2026-11-09T00:00:00Z', amount: -5, description: 'REF' };
 
+  it('labels each example with its date, amount and category', () => {
+    const html = mappingPage({
+      ...base,
+      samples: [{ ...sample, raw: { transaction_category: 'DIRECT_DEBIT' } }, { ...sample, amount: 20 }],
+    });
+    assert.ok(html.includes('2026-11-09 | -£5.00 | DIRECT_DEBIT'));
+    assert.ok(html.includes('2026-11-09 | +£20.00<'));
+  });
+
   it('asks for a new sync when the example has no raw fields yet', () => {
     const html = mappingPage({ ...base, samples: [sample] });
     assert.ok(html.includes('saved before raw fields were recorded'));

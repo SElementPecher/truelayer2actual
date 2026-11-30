@@ -5,8 +5,10 @@ import { atomicWriteFile } from './util/fs.js';
 import { withStateLock } from './util/lock.js';
 import type { TrueLayerTransaction } from './clients/truelayer.js';
 
-/** How many recent transactions are kept per connection for the mapping page. */
-export const SAMPLE_LIMIT = 5;
+/** The newest transactions always kept as examples, whatever their type. */
+export const RECENT_COUNT = 5;
+/** Upper bound on examples kept per connection. */
+export const MAX_SAMPLES = 20;
 
 /**
  * The parts of a transaction the mapping page needs to show examples. IDs,
@@ -18,7 +20,11 @@ export interface SampleTransaction {
   amount: number;
   description: string;
   merchant_name?: string;
-  meta?: { counter_party_preferred_name?: string; provider_reference?: string };
+  meta?: {
+    counter_party_preferred_name?: string;
+    provider_merchant_name?: string;
+    provider_reference?: string;
+  };
   transaction_classification?: string[];
   /** Everything the bank sent that is safe to show, flattened (e.g. `meta.provider_reference`). */
   raw?: Record<string, string>;
@@ -80,6 +86,7 @@ export function rawFields(t: TrueLayerTransaction): Record<string, string> {
 export function toSample(t: TrueLayerTransaction, isCard: boolean): SampleTransaction {
   const meta = {
     counter_party_preferred_name: t.meta?.counter_party_preferred_name,
+    provider_merchant_name: t.meta?.provider_merchant_name,
     provider_reference: t.meta?.provider_reference,
   };
   return {
@@ -87,7 +94,7 @@ export function toSample(t: TrueLayerTransaction, isCard: boolean): SampleTransa
     amount: isCard ? -t.amount : t.amount,
     description: t.description,
     ...(t.merchant_name ? { merchant_name: t.merchant_name } : {}),
-    ...(meta.counter_party_preferred_name || meta.provider_reference ? { meta } : {}),
+    ...(Object.values(meta).some(Boolean) ? { meta } : {}),
     ...(t.transaction_classification?.length
       ? { transaction_classification: t.transaction_classification }
       : {}),
@@ -99,22 +106,69 @@ function sampleKey(s: SampleTransaction): string {
   return `${s.timestamp}|${s.amount}|${s.description}`;
 }
 
-/** Merge new samples into existing ones: newest first, no repeats, capped. */
+function newestFirst(a: SampleTransaction, b: SampleTransaction): number {
+  return b.timestamp.localeCompare(a.timestamp);
+}
+
+/** TrueLayer's own category for an example (e.g. DIRECT_DEBIT), if the bank sent one. */
+export function sampleCategory(s: SampleTransaction): string | undefined {
+  return s.raw?.transaction_category;
+}
+
+/** Money in or out, plus the bank's category and its own category. */
+function kindKey(s: SampleTransaction): string {
+  return [
+    s.amount < 0 ? 'debit' : 'credit',
+    s.raw?.transaction_category ?? '',
+    s.raw?.['meta.provider_category'] ?? '',
+  ].join('|');
+}
+
+/**
+ * Choose which transactions to keep as examples so the page shows variety, not
+ * just the latest few payments: the newest few, the latest credit and debit,
+ * and the latest of each kind of transaction. Result is newest first.
+ */
+export function selectSamples(
+  pool: SampleTransaction[],
+  recent = RECENT_COUNT,
+  max = MAX_SAMPLES
+): SampleTransaction[] {
+  const sorted = [...pool].sort(newestFirst);
+  const picks: SampleTransaction[] = [];
+  const take = (s: SampleTransaction | undefined) => {
+    if (s && !picks.includes(s)) picks.push(s);
+  };
+
+  sorted.slice(0, recent).forEach(take);
+  take(sorted.find((s) => s.amount > 0));
+  take(sorted.find((s) => s.amount < 0));
+  const seen = new Set<string>();
+  for (const s of sorted) {
+    const key = kindKey(s);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    take(s);
+  }
+  return picks.slice(0, max).sort(newestFirst);
+}
+
+/** Merge new samples into existing ones, drop repeats, then keep a varied selection. */
 export function mergeSamples(
   existing: SampleTransaction[],
   incoming: SampleTransaction[],
-  limit = SAMPLE_LIMIT
+  recent = RECENT_COUNT,
+  max = MAX_SAMPLES
 ): SampleTransaction[] {
   const seen = new Set<string>();
-  const merged: SampleTransaction[] = [];
+  const pool: SampleTransaction[] = [];
   for (const s of [...incoming, ...existing]) {
     const key = sampleKey(s);
     if (seen.has(key)) continue;
     seen.add(key);
-    merged.push(s);
+    pool.push(s);
   }
-  merged.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  return merged.slice(0, limit);
+  return selectSamples(pool, recent, max);
 }
 
 /**

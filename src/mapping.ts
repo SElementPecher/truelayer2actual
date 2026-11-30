@@ -7,6 +7,7 @@ import { z } from 'zod';
 export const PAYEE_SOURCES = [
   'merchant_name',
   'counter_party_preferred_name',
+  'provider_merchant_name',
   'provider_reference',
   'description',
 ] as const;
@@ -15,6 +16,7 @@ export const NOTES_SOURCES = [
   'description',
   'merchant_name',
   'counter_party_preferred_name',
+  'provider_merchant_name',
   'provider_reference',
   'transaction_classification',
   'none',
@@ -36,6 +38,7 @@ export const DEFAULT_MAPPING: FieldMapping = { payee: 'merchant_name', notes: 'd
 export const SOURCE_LABELS: Record<TrueLayerSource, string> = {
   merchant_name: 'merchant_name',
   counter_party_preferred_name: 'meta.counter_party_preferred_name',
+  provider_merchant_name: 'meta.provider_merchant_name',
   provider_reference: 'meta.provider_reference',
   description: 'description',
   transaction_classification: 'transaction_classification',
@@ -46,7 +49,11 @@ export const SOURCE_LABELS: Record<TrueLayerSource, string> = {
 export interface MappableTransaction {
   merchant_name?: string;
   description: string;
-  meta?: { counter_party_preferred_name?: string; provider_reference?: string };
+  meta?: {
+    counter_party_preferred_name?: string;
+    provider_merchant_name?: string;
+    provider_reference?: string;
+  };
   transaction_classification?: string[];
 }
 
@@ -59,6 +66,9 @@ export function sourceValue(t: MappableTransaction, source: TrueLayerSource): st
       break;
     case 'counter_party_preferred_name':
       value = t.meta?.counter_party_preferred_name;
+      break;
+    case 'provider_merchant_name':
+      value = t.meta?.provider_merchant_name;
       break;
     case 'provider_reference':
       value = t.meta?.provider_reference;

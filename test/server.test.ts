@@ -941,8 +941,10 @@ describe('field mapping routes', () => {
     const res = await request(app, '/connections/conn_map/mapping');
     assert.equal(res.status, 200);
     assert.ok(res.body.includes('merchant_name (default)'));
+    assert.ok(res.body.includes('meta.provider_merchant_name'));
     assert.ok(res.body.includes('description (default)'));
-    assert.ok(res.body.includes('2026-11-09 | -£100.00 | REF12345'));
+    assert.ok(res.body.includes('2026-11-09 | -£100.00<'));
+    assert.equal(res.body.includes('-£100.00 | REF12345'), false);
     assert.ok(res.body.includes('Map &lt;Bank&gt;'));
     assert.equal(res.body.includes('<Bank>'), false);
   });

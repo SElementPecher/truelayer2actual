@@ -218,12 +218,16 @@ example, send no `merchant_name` on transfers and put the payment reference in
 
 Each connection has a **Field mapping** page (button on its dashboard card)
 where you choose which TrueLayer field feeds Actual's **Payee** and **Notes**:
-`merchant_name`, `meta.counter_party_preferred_name`, `meta.provider_reference`,
+`merchant_name`, `meta.counter_party_preferred_name`, `meta.provider_merchant_name`
+(the name Starling sends on direct debits), `meta.provider_reference`,
 `description`, and for notes also `transaction_classification` or blank. If the
 chosen payee field is empty, `description` is used so a payee is never lost.
 
-The page shows the latest five transactions from the last sync as examples
-(kept in `data/samples.json`, mode 0600) and **Preview** applies your choice to
+The page shows up to 20 example transactions (kept in `data/samples.json`,
+mode 0600): the newest five, the latest money in and money out, and the latest
+of each kind of transaction (by TrueLayer's category, e.g. `DIRECT_DEBIT`), so
+you can try a mapping on every type of payment. The list builds up over
+successive syncs. **Preview** applies your choice to
 them without saving. Under the table, **Raw fields from the bank** lists
 everything the bank returned for the selected example (IDs, balances and
 account numbers are left out), so you can see which field holds the name you

@@ -3,6 +3,7 @@ import type { Budget } from '../config.js';
 import type { PairingItem } from './oauth.js';
 import { NOTES_SOURCES, PAYEE_SOURCES, SOURCE_LABELS, applyMapping } from '../mapping.js';
 import type { FieldMapping, TrueLayerSource } from '../mapping.js';
+import { sampleCategory } from '../samples.js';
 import type { SampleTransaction } from '../samples.js';
 
 export function escapeHtml(value: string): string {
@@ -428,7 +429,8 @@ function sourceOptions(
 function sampleLabel(s: SampleTransaction): string {
   const sign = s.amount < 0 ? '-' : '+';
   const amount = `${sign}£${Math.abs(s.amount).toFixed(2)}`;
-  return `${s.timestamp.slice(0, 10)} | ${amount} | ${s.description}`;
+  const category = sampleCategory(s);
+  return `${s.timestamp.slice(0, 10)} | ${amount}${category ? ` | ${category}` : ''}`;
 }
 
 function rawFieldsBlock(sample: SampleTransaction | undefined): string {
@@ -461,7 +463,7 @@ export function mappingPage(options: MappingPageOptions): string {
   const action = `/connections/${encodeURIComponent(options.connectionId)}/mapping`;
 
   const sampleSelect = samples.length
-    ? `<p class="muted">Example transaction (latest ${samples.length} from the last sync)</p>
+    ? `<p class="muted">Example transaction (${samples.length} examples chosen from recent syncs)</p>
        <select name="sample" aria-label="Example transaction">
          ${samples
            .map(

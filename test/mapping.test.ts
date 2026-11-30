@@ -18,7 +18,9 @@ import {
   setSamplesPathForTests,
   toSample,
   rawFields,
-  SAMPLE_LIMIT,
+  RECENT_COUNT,
+  MAX_SAMPLES,
+  selectSamples,
 } from '../src/samples.js';
 import type { SampleTransaction } from '../src/samples.js';
 import type { TrueLayerTransaction } from '../src/clients/truelayer.js';
@@ -37,13 +39,18 @@ const txn = (over: Partial<TrueLayerTransaction> = {}): TrueLayerTransaction => 
 describe('sourceValue', () => {
   const t = txn({
     merchant_name: 'Lidl',
-    meta: { counter_party_preferred_name: 'Acme Energy', provider_reference: 'REF12345' },
+    meta: {
+      counter_party_preferred_name: 'Acme Energy',
+      provider_merchant_name: 'Acme Council',
+      provider_reference: 'REF12345',
+    },
     transaction_classification: ['Bills', 'Energy'],
   });
 
   it('reads each TrueLayer field', () => {
     assert.equal(sourceValue(t, 'merchant_name'), 'Lidl');
     assert.equal(sourceValue(t, 'counter_party_preferred_name'), 'Acme Energy');
+    assert.equal(sourceValue(t, 'provider_merchant_name'), 'Acme Council');
     assert.equal(sourceValue(t, 'provider_reference'), 'REF12345');
     assert.equal(sourceValue(t, 'description'), 'ACME REF');
     assert.equal(sourceValue(t, 'transaction_classification'), 'Bills, Energy');
@@ -70,6 +77,16 @@ describe('applyMapping', () => {
     const withName = txn({ meta: { counter_party_preferred_name: 'Acme Energy' } });
     assert.equal(applyMapping(withName, mapping).payee_name, 'Acme Energy');
     assert.equal(applyMapping(txn(), mapping).payee_name, 'ACME REF');
+  });
+
+  it('can take the payee from meta.provider_merchant_name, as Starling direct debits send it', () => {
+    const t = txn({
+      description: '000111222',
+      meta: { provider_merchant_name: 'Acme Council' },
+    });
+    const mapped = applyMapping(t, { payee: 'provider_merchant_name', notes: 'description' });
+    assert.equal(mapped.payee_name, 'Acme Council');
+    assert.equal(mapped.notes, '000111222');
   });
 
   it('can blank the notes', () => {
@@ -173,12 +190,17 @@ describe('samples', () => {
     assert.equal(s.merchant_name, 'Lidl');
   });
 
+  it('keeps provider_merchant_name on the sample so it can be previewed', () => {
+    const s = toSample(txn({ meta: { provider_merchant_name: 'Acme Council' } }), false);
+    assert.equal(s.meta?.provider_merchant_name, 'Acme Council');
+  });
+
   it('flips the sign for cards so a spend is negative', () => {
     assert.equal(toSample(txn({ amount: 9 }), true).amount, -9);
     assert.equal(toSample(txn({ amount: -9 }), false).amount, -9);
   });
 
-  it('merges newest first, drops repeats and caps the list', () => {
+  it('merges newest first, drops repeats and keeps the newest few', () => {
     const mk = (day: number): SampleTransaction => ({
       timestamp: `2026-11-${String(day).padStart(2, '0')}T00:00:00Z`,
       amount: -1,
@@ -186,11 +208,77 @@ describe('samples', () => {
     });
     const existing = [mk(3), mk(2), mk(1)];
     const merged = mergeSamples(existing, [mk(9), mk(8), mk(7), mk(3)]);
-    assert.equal(merged.length, SAMPLE_LIMIT);
+    assert.equal(merged.length, RECENT_COUNT);
     assert.deepEqual(
       merged.map((s) => s.description),
       ['d9', 'd8', 'd7', 'd3', 'd2']
     );
+  });
+
+  describe('selectSamples', () => {
+    const mk = (
+      day: number,
+      amount: number,
+      category?: string,
+      providerCategory?: string
+    ): SampleTransaction => ({
+      timestamp: `2026-11-${String(day).padStart(2, '0')}T00:00:00Z`,
+      amount,
+      description: `d${day}`,
+      raw: {
+        ...(category ? { transaction_category: category } : {}),
+        ...(providerCategory ? { 'meta.provider_category': providerCategory } : {}),
+      },
+    });
+
+    it('keeps the latest credit and debit even when they are old', () => {
+      const pool = [
+        ...[20, 19, 18, 17, 16, 15].map((d) => mk(d, -5, 'PURCHASE')),
+        mk(2, 100, 'PURCHASE'),
+      ];
+      const picked = selectSamples(pool);
+      assert.ok(picked.some((s) => s.amount > 0));
+      assert.ok(picked.some((s) => s.amount < 0));
+    });
+
+    it('keeps one example of each kind of transaction', () => {
+      const pool = [
+        ...[20, 19, 18, 17, 16, 15].map((d) => mk(d, -5, 'PURCHASE')),
+        mk(5, -50, 'DIRECT_DEBIT'),
+        mk(4, -9, 'TRANSFER'),
+        mk(3, -9, 'TRANSFER', 'FASTER_PAYMENT'),
+      ];
+      const picked = selectSamples(pool);
+      const kinds = picked.map((s) => `${s.raw?.transaction_category}|${s.raw?.['meta.provider_category'] ?? ''}`);
+      assert.ok(kinds.includes('DIRECT_DEBIT|'));
+      assert.ok(kinds.includes('TRANSFER|'));
+      assert.ok(kinds.includes('TRANSFER|FASTER_PAYMENT'));
+    });
+
+    it('treats the same category as different for money in and out', () => {
+      const picked = selectSamples([mk(9, -5, 'TRANSFER'), mk(2, 5, 'TRANSFER')], 1);
+      assert.deepEqual(picked.map((s) => s.amount).sort(), [-5, 5]);
+    });
+
+    it('drops an older example when a newer one of the same kind arrives', () => {
+      const old = [mk(1, -5, 'DIRECT_DEBIT')];
+      const filler = [20, 19, 18, 17, 16].map((d) => mk(d, -1, 'PURCHASE'));
+      const merged = mergeSamples(old, [mk(10, -7, 'DIRECT_DEBIT'), ...filler]);
+      const dd = merged.filter((s) => s.raw?.transaction_category === 'DIRECT_DEBIT');
+      assert.deepEqual(dd.map((s) => s.description), ['d10']);
+    });
+
+    it('caps the list and keeps the newest transactions first in line', () => {
+      const pool = Array.from({ length: 60 }, (_, i) => mk(28 - (i % 28), i % 2 ? 5 : -5, `CAT${i}`));
+      const picked = selectSamples(pool);
+      assert.equal(picked.length, MAX_SAMPLES);
+      const newest = [...pool].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, RECENT_COUNT);
+      for (const s of newest) assert.ok(picked.includes(s));
+      assert.deepEqual(
+        picked.map((s) => s.timestamp),
+        [...picked.map((s) => s.timestamp)].sort().reverse()
+      );
+    });
   });
 
   it('records, reloads and removes samples per connection', async () => {

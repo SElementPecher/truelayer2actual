@@ -44,6 +44,8 @@ export interface TrueLayerTransaction {
     counter_party_preferred_name?: string;
     /** The payment reference the sender/you typed. */
     provider_reference?: string;
+    /** The merchant name as the bank's provider reports it (e.g. Starling direct debits). */
+    provider_merchant_name?: string;
     /** Banks add their own keys here; they are shown on the mapping page. */
     [key: string]: unknown;
   };
