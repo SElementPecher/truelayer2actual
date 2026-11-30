@@ -44,7 +44,11 @@ export interface TrueLayerTransaction {
     counter_party_preferred_name?: string;
     /** The payment reference the sender/you typed. */
     provider_reference?: string;
+    /** Banks add their own keys here; they are shown on the mapping page. */
+    [key: string]: unknown;
   };
+  /** TrueLayer's own category, e.g. PURCHASE or DIRECT_DEBIT. */
+  transaction_category?: string;
   running_balance?: { amount: number; currency: string };
 }
 

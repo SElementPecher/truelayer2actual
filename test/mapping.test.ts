@@ -17,6 +17,7 @@ import {
   removeSamples,
   setSamplesPathForTests,
   toSample,
+  rawFields,
   SAMPLE_LIMIT,
 } from '../src/samples.js';
 import type { SampleTransaction } from '../src/samples.js';
@@ -88,6 +89,62 @@ describe('FieldMappingSchema and mappingFor', () => {
     assert.deepEqual(mappingFor(saved, 'c1'), saved.c1);
     assert.deepEqual(mappingFor(saved, 'other'), DEFAULT_MAPPING);
     assert.deepEqual(mappingFor(undefined, 'c1'), DEFAULT_MAPPING);
+  });
+});
+
+describe('rawFields', () => {
+  it('lists the descriptive fields the bank sent, including its own meta keys', () => {
+    const raw = rawFields(
+      txn({
+        merchant_name: 'Lidl',
+        status: 'booked',
+        transaction_category: 'DIRECT_DEBIT',
+        transaction_classification: ['Bills', 'Council'],
+        meta: {
+          counter_party_preferred_name: 'Acme Council',
+          provider_reference: 'REF12345',
+          provider_category: 'DIRECT_DEBIT',
+          mandate_ref: 'M-9',
+        },
+      })
+    );
+    assert.equal(raw.merchant_name, 'Lidl');
+    assert.equal(raw.transaction_category, 'DIRECT_DEBIT');
+    assert.equal(raw.transaction_classification, 'Bills, Council');
+    assert.equal(raw['meta.counter_party_preferred_name'], 'Acme Council');
+    assert.equal(raw['meta.provider_category'], 'DIRECT_DEBIT');
+    assert.equal(raw['meta.mandate_ref'], 'M-9');
+  });
+
+  it('leaves out ids, account numbers, empty values and nested objects', () => {
+    const raw = rawFields(
+      txn({
+        meta: {
+          provider_id: 'bank-123',
+          transaction_id: 'x',
+          iban: 'GB00TEST',
+          sort_code: '00-00-00',
+          account_number: '12345678',
+          blank: '   ',
+          nested: { a: 1 },
+          flag: true,
+          count: 3,
+        },
+      })
+    );
+    assert.deepEqual(Object.keys(raw).sort(), ['description', 'meta.count', 'meta.flag', 'transaction_type']);
+    assert.equal(JSON.stringify(raw).includes('bank-123'), false);
+  });
+
+  it('truncates very long values', () => {
+    const raw = rawFields(txn({ meta: { note: 'x'.repeat(500) } }));
+    assert.equal(raw['meta.note'].length, 200);
+  });
+
+  it('is stored on samples but never includes running balance', () => {
+    const s = toSample(txn({ running_balance: { amount: 99, currency: 'GBP' } }), false);
+    assert.ok(s.raw);
+    assert.equal(JSON.stringify(s.raw).includes('99'), false);
   });
 });
 

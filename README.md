@@ -224,7 +224,10 @@ chosen payee field is empty, `description` is used so a payee is never lost.
 
 The page shows the latest five transactions from the last sync as examples
 (kept in `data/samples.json`, mode 0600) and **Preview** applies your choice to
-them without saving. A saved mapping applies to transactions imported from the
+them without saving. Under the table, **Raw fields from the bank** lists
+everything the bank returned for the selected example (IDs, balances and
+account numbers are left out), so you can see which field holds the name you
+want. A saved mapping applies to transactions imported from the
 next sync onwards; ones already in Actual are not changed. The date, amount,
 cleared flag and imported ID are fixed.
 

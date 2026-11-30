@@ -431,6 +431,24 @@ function sampleLabel(s: SampleTransaction): string {
   return `${s.timestamp.slice(0, 10)} | ${amount} | ${s.description}`;
 }
 
+function rawFieldsBlock(sample: SampleTransaction | undefined): string {
+  if (!sample) return '';
+  const entries = Object.entries(sample.raw ?? {});
+  if (!sample.raw) {
+    return `<h2>Raw fields from the bank</h2>
+       <p class="muted">This example was saved before raw fields were recorded. Press Sync now to refresh it.</p>`;
+  }
+  const rows = entries
+    .map(([k, v]) => `<tr><td><code>${escapeHtml(k)}</code></td><td>${escapeHtml(v)}</td></tr>`)
+    .join('');
+  return `<h2>Raw fields from the bank</h2>
+     <p class="muted">Everything the bank sent for the selected example, apart from IDs and balances. Empty fields are not listed.</p>
+     <table class="mapping">
+       <thead><tr><th>Field</th><th>Value</th></tr></thead>
+       <tbody>${rows || '<tr><td colspan="2" class="blank">Nothing was returned.</td></tr>'}</tbody>
+     </table>`;
+}
+
 function valueCell(value: string | undefined): string {
   return value ? escapeHtml(value) : '<span class="blank">Blank</span>';
 }
@@ -483,6 +501,7 @@ export function mappingPage(options: MappingPageOptions): string {
          <button type="submit" formmethod="get" formaction="${action}">Preview</button>
        </div>
      </form>
+     ${rawFieldsBlock(sample)}
      <p><a href="/">Back to dashboard</a></p>`
   );
 }

@@ -6,6 +6,7 @@ import {
   pairingPage,
   editPairingsPage,
   messagePage,
+  mappingPage,
 } from '../src/web/pages.js';
 import type { BudgetAccounts } from '../src/web/pages.js';
 import { describeErrorBody } from '../src/util/http.js';
@@ -373,5 +374,31 @@ describe('editPairingsPage', () => {
   it('posts to the connection-scoped URL, encoded', () => {
     const html = editPairingsPage({ ...editBase, connectionId: 'a/b', rows: [editRow({})] });
     assert.ok(html.includes('action="/connections/a%2Fb/pairings"'));
+  });
+});
+
+describe('mappingPage raw fields', () => {
+  const base = {
+    connectionId: 'c1',
+    provider: 'Bank',
+    mapping: { payee: 'merchant_name', notes: 'description' } as const,
+    sampleIndex: 0,
+  };
+  const sample = { timestamp: '2026-11-09T00:00:00Z', amount: -5, description: 'REF' };
+
+  it('asks for a new sync when the example has no raw fields yet', () => {
+    const html = mappingPage({ ...base, samples: [sample] });
+    assert.ok(html.includes('saved before raw fields were recorded'));
+  });
+
+  it('shows a placeholder when the bank returned nothing', () => {
+    const html = mappingPage({ ...base, samples: [{ ...sample, raw: {} }] });
+    assert.ok(html.includes('Nothing was returned.'));
+  });
+
+  it('shows no raw block and a clear message when there are no examples', () => {
+    const html = mappingPage({ ...base, samples: [] });
+    assert.ok(html.includes('No examples yet'));
+    assert.equal(html.includes('Raw fields from the bank'), false);
   });
 });

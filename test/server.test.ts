@@ -914,7 +914,12 @@ describe('field mapping routes', () => {
           transaction_type: 'DEBIT',
           transaction_classification: [],
           description: 'REF12345',
-          meta: { counter_party_preferred_name: 'Acme Energy', provider_reference: 'REF12345' },
+          meta: {
+            counter_party_preferred_name: 'Acme Energy',
+            provider_reference: 'REF12345',
+            provider_id: 'secret-bank-id',
+            mandate_ref: '<b>M-9</b>',
+          },
         },
       ],
       false
@@ -940,6 +945,15 @@ describe('field mapping routes', () => {
     assert.ok(res.body.includes('2026-11-09 | -£100.00 | REF12345'));
     assert.ok(res.body.includes('Map &lt;Bank&gt;'));
     assert.equal(res.body.includes('<Bank>'), false);
+  });
+
+  it('lists the raw fields from the bank, escaped, without ids', async () => {
+    const res = await request(app, '/connections/conn_map/mapping');
+    assert.ok(res.body.includes('Raw fields from the bank'));
+    assert.ok(res.body.includes('meta.mandate_ref'));
+    assert.ok(res.body.includes('&lt;b&gt;M-9&lt;/b&gt;'));
+    assert.equal(res.body.includes('<b>M-9</b>'), false);
+    assert.equal(res.body.includes('secret-bank-id'), false);
   });
 
   it('previews an unsaved choice without writing config', async () => {

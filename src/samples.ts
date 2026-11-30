@@ -20,6 +20,8 @@ export interface SampleTransaction {
   merchant_name?: string;
   meta?: { counter_party_preferred_name?: string; provider_reference?: string };
   transaction_classification?: string[];
+  /** Everything the bank sent that is safe to show, flattened (e.g. `meta.provider_reference`). */
+  raw?: Record<string, string>;
 }
 
 type SampleStore = Record<string, SampleTransaction[]>;
@@ -44,6 +46,37 @@ function readStore(): SampleStore {
   }
 }
 
+/** Keys that identify a transaction or account rather than describe it. */
+const SENSITIVE_KEY = /(^|[._])(id|ids)$|iban|sort_?code|account_?number|card_?number|pan$/i;
+const MAX_RAW_VALUE = 200;
+
+function scalar(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() ? value.slice(0, MAX_RAW_VALUE) : undefined;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return undefined;
+}
+
+/**
+ * Flatten the descriptive fields of a transaction so the mapping page can show
+ * exactly what the bank returned. IDs, balances and account numbers are left out.
+ */
+export function rawFields(t: TrueLayerTransaction): Record<string, string> {
+  const out: Record<string, string> = {};
+  const add = (key: string, value: unknown) => {
+    const v = scalar(value);
+    if (v !== undefined && !SENSITIVE_KEY.test(key)) out[key] = v;
+  };
+  add('merchant_name', t.merchant_name);
+  add('description', t.description);
+  add('transaction_type', t.transaction_type);
+  add('transaction_category', t.transaction_category);
+  add('status', t.status);
+  const classification = t.transaction_classification?.filter((c) => c.trim()).join(', ');
+  add('transaction_classification', classification);
+  for (const [key, value] of Object.entries(t.meta ?? {})) add(`meta.${key}`, value);
+  return out;
+}
+
 export function toSample(t: TrueLayerTransaction, isCard: boolean): SampleTransaction {
   const meta = {
     counter_party_preferred_name: t.meta?.counter_party_preferred_name,
@@ -58,6 +91,7 @@ export function toSample(t: TrueLayerTransaction, isCard: boolean): SampleTransa
     ...(t.transaction_classification?.length
       ? { transaction_classification: t.transaction_classification }
       : {}),
+    raw: rawFields(t),
   };
 }
 
