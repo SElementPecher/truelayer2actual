@@ -38,6 +38,13 @@ export interface TrueLayerTransaction {
   merchant_name?: string;
   description: string;
   status?: string; // 'booked' | 'pending'
+  /** Provider-supplied extras; contents vary by bank. */
+  meta?: {
+    /** Who the payment was to/from, as the bank displays it (e.g. Starling). */
+    counter_party_preferred_name?: string;
+    /** The payment reference the sender/you typed. */
+    provider_reference?: string;
+  };
   running_balance?: { amount: number; currency: string };
 }
 

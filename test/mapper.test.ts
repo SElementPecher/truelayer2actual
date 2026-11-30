@@ -103,6 +103,35 @@ describe('mapTransaction', () => {
     assert.equal(result.payee_name, 'TESCO SUPERSTORE REF 123');
   });
 
+  it('uses meta.counter_party_preferred_name when merchant_name is absent', () => {
+    const t = makeTransaction({
+      merchant_name: undefined,
+      description: 'Dinner money',
+      meta: { counter_party_preferred_name: 'Alex Example' },
+    });
+    const result = mapTransaction(t);
+
+    assert.equal(result.payee_name, 'Alex Example');
+    assert.equal(result.notes, 'Dinner money', 'reference stays in notes');
+  });
+
+  it('prefers merchant_name over counterparty name', () => {
+    const t = makeTransaction({
+      merchant_name: 'Tesco',
+      meta: { counter_party_preferred_name: 'TESCO STORES LTD' },
+    });
+    assert.equal(mapTransaction(t).payee_name, 'Tesco');
+  });
+
+  it('ignores a blank counterparty name', () => {
+    const t = makeTransaction({
+      merchant_name: undefined,
+      description: 'REF 1',
+      meta: { counter_party_preferred_name: '  ' },
+    });
+    assert.equal(mapTransaction(t).payee_name, 'REF 1');
+  });
+
   it('sets cleared=true when status is "booked"', () => {
     const t = makeTransaction({ status: 'booked' });
     const result = mapTransaction(t);

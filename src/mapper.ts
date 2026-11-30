@@ -64,6 +64,11 @@ export function planImportedIdMigrations(
   return plan;
 }
 
+function nonEmpty(v: string | undefined): string | undefined {
+  const trimmed = v?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
 export function mapTransaction(t: TrueLayerTransaction, isCard = false): ActualTransaction {
   // Extract date portion from ISO 8601 timestamp
   const date = t.timestamp.split('T')[0];
@@ -73,8 +78,11 @@ export function mapTransaction(t: TrueLayerTransaction, isCard = false): ActualT
   const rawAmount = isCard ? -t.amount : t.amount;
   const amount = utils.amountToInteger(rawAmount);
 
-  // Prefer merchant_name, fall back to description
-  const payee_name = t.merchant_name ?? t.description;
+  // Prefer merchant_name, then the bank's counterparty name (Starling and
+  // others put the payee there and the payment reference in `description`),
+  // and only then fall back to description.
+  const payee_name =
+    nonEmpty(t.merchant_name) ?? nonEmpty(t.meta?.counter_party_preferred_name) ?? t.description;
 
   // Status is 'booked' | 'pending' when present; anything else counts as cleared.
   const cleared = t.status === undefined ? true : t.status === 'booked';
